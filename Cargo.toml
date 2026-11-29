@@ -5,7 +5,7 @@ members = ["host/shm-ipc", "host/audio-io", "host/dsp", "host/runtime", "app/src
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "UNLICENSED"
+license-file = "LICENSE"
 authors = ["Peter Nagy <nagy.peter.zalan@gmail.com>"]
 
 [workspace.dependencies]
