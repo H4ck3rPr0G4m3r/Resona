@@ -56,6 +56,8 @@ pub enum Event {
     Pitch { input: Vec<f32>, output: Vec<f32> },
     Progress { what: String, done: u64, total: u64 },
     Log { line: String },
+    /// What the engine found at startup: whether CUDA works, and which GPU.
+    Hardware { cuda: bool, gpu: Option<String>, vram_total_mb: u64, stub: bool },
     /// A recording finished because the session stopped.
     Take(recorder::Take),
     /// The filter files changed: the effect catalog as it is now.
@@ -211,7 +213,14 @@ impl Runtime {
         .map_err(|e| RuntimeError::Spawn(e.to_string()))?;
         let w = Arc::new(w);
         *self.inner.worker.lock() = Some(w.clone());
-        w.rpc.call("hello", json!({}), Duration::from_secs(90))?;
+        let hello = w.rpc.call("hello", json!({}), Duration::from_secs(90))?;
+        let stub = hello.get("stub").and_then(Value::as_bool).unwrap_or(false);
+        (self.inner.emit)(Event::Hardware {
+            cuda: hello.get("cuda").and_then(Value::as_bool).unwrap_or(false),
+            gpu: hello.get("gpu").and_then(Value::as_str).map(String::from),
+            vram_total_mb: hello.get("vram_total_mb").and_then(Value::as_u64).unwrap_or(0),
+            stub,
+        });
         Ok(w)
     }
 

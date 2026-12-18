@@ -17,7 +17,8 @@ artifacts, and an interface that stays out of the way.
 
 - **Voices:** loads RVC v2 `.pth` models (32/40/48 kHz, with or without an `.index`). Import by
   drag-drop, from a folder (for example an old Vonovox `models\` directory) or from `.zip` files.
-  The library keeps its own copies.
+  The library keeps its own copies. To reuse model assets from an existing Vonovox install, set
+  `RESONA_VONOVOX_DIR` to its `assets` folder.
 - **Seamless switching:** move between voices while live with a 50 ms crossfade, by click or by
   hotkey. Up to two favorites stay preloaded on the GPU. Each voice remembers its pitch, formant,
   index and protect settings, plus an optional effect chain of its own.

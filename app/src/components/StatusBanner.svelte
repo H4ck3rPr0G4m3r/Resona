@@ -52,6 +52,12 @@
       return { kind: "info", title: "Measuring this GPU at 40, 60, 80 and 100 ms blocks to pick the lowest safe latency." };
     if (e.state === "starting" || e.state === "loading")
       return { kind: "info", title: e.message ? `${e.message[0].toUpperCase()}${e.message.slice(1)}` : "Starting the engine" };
+    if (store.hardware && !store.hardware.stub && !store.hardware.cuda)
+      return {
+        kind: "warn",
+        title: "No CUDA GPU found. Resona is running on the CPU, so expect choppy or silent audio.",
+        body: "Voice conversion needs an NVIDIA GPU with up-to-date drivers. Install or update the NVIDIA driver and restart Resona.",
+      };
     if (store.running && store.recentUnderruns > 0)
       return {
         kind: "warn",

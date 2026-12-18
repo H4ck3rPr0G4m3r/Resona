@@ -145,6 +145,16 @@
       </section>
     {:else if store.settingsTab === "performance"}
       <section>
+        {#if store.hardware && !store.hardware.stub}
+          <div class="field">
+            <span class="label">Compute device</span>
+            <span class="hint">
+              {store.hardware.cuda
+                ? `${store.hardware.gpu ?? "CUDA GPU"}, ${Math.round(store.hardware.vram_total_mb / 1024)} GB`
+                : "CPU only (no CUDA GPU found)"}
+            </span>
+          </div>
+        {/if}
         <div class="field">
           <span class="label">Block size</span>
           <div class="seg" role="group" aria-label="Block size">

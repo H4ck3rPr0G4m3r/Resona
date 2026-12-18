@@ -136,6 +136,7 @@ export function install() {
           return kind;
         }
         case "get_status": return { state, message: null, engine_dir: "C:/Resona/engine" };
+        case "settings_notice": return null;
         case "settings_load":
           return {
             output_device: "line1", calibration: { block_ms: 40, gpu: "NVIDIA GeForce RTX 3060 Ti", at: 0 }, last_voice: library[0]?.id ?? null,
