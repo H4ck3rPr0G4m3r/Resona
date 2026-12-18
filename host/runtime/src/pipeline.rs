@@ -87,11 +87,19 @@ pub struct Shared {
     pub monitor_tap: AtomicU8, // 0 = processed, 1 = dry
     pub sola_ncc: AtomicF32,
     pub stop: AtomicBool,
+    /// The monitor stream failed (e.g. headphones unplugged); the DSP thread drops its FIFO.
+    pub monitor_lost: AtomicBool,
+    /// Set when the DSP thread panicked.
+    pub dsp_panicked: AtomicBool,
+    /// Called (once) with the panic message when the DSP thread dies; set by `Pipeline::start`.
+    pub dsp_panic_hook: std::sync::Mutex<Option<PanicHook>>,
     pub fx: FxHub,
     pub player: PlayerHub,
     pub recorder: Arc<RecorderHub>,
     pub selftest: SelfTestHub,
 }
+
+type PanicHook = Arc<dyn Fn(String) + Send + Sync>;
 
 impl Default for Shared {
     fn default() -> Self {
@@ -115,6 +123,9 @@ impl Default for Shared {
             monitor_tap: AtomicU8::new(0),
             sola_ncc: AtomicF32::new(1.0),
             stop: AtomicBool::new(false),
+            monitor_lost: AtomicBool::new(false),
+            dsp_panicked: AtomicBool::new(false),
+            dsp_panic_hook: std::sync::Mutex::new(None),
             fx: FxHub::default(),
             player: PlayerHub::default(),
             recorder: Arc::default(),
@@ -634,6 +645,9 @@ impl DspThread {
         let mut out_meter = MeterState::new(RATE as f32);
         let mut quiet_ms = 0u32;
         while !self.shared.stop.load(Ordering::Acquire) {
+            if self.mon.is_some() && self.shared.monitor_lost.load(Ordering::Acquire) {
+                self.mon = None;
+            }
             while let Ok(cmd) = self.cmds.try_recv() {
                 match cmd {
                     DspCmd::Layout(l) => self.set_layout(l),
@@ -661,7 +675,9 @@ impl DspThread {
                     }
                     self.primed = true;
                 }
-                self.sola.process(&self.y[..h.n], self.layout.block_out, &mut self.block);
+                if !self.sola.process(&self.y[..h.n], self.layout.block_out, &mut self.block) {
+                    log::debug!("sola: block of {} samples too short for layout, emitting silence", h.n);
+                }
                 self.shared.sola_ncc.store(self.sola.last_ncc);
                 let n = if self.layout.model_sr as usize == RATE {
                     // The engine already delivers 48 kHz (all voices do since M4).
@@ -785,11 +801,26 @@ pub fn build(transport: Arc<Transport>, shared: Arc<Shared>, layout: Layout, jit
         gate_held: 0,
         rec: wet_rec,
     };
+    let panic_shared = dsp.shared.clone();
     let handle = std::thread::Builder::new()
         .name("resona-dsp".into())
         .spawn(move || {
             boost_thread_priority();
-            dsp.run()
+            if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dsp.run())) {
+                let msg = p
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| p.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".into());
+                log::error!("dsp thread panicked: {msg}");
+                panic_shared.dsp_panicked.store(true, Ordering::Release);
+                if !panic_shared.stop.load(Ordering::Acquire) {
+                    let hook = panic_shared.dsp_panic_hook.lock().ok().and_then(|h| h.clone());
+                    if let Some(h) = hook {
+                        h(msg);
+                    }
+                }
+            }
         })
         .expect("spawn dsp thread");
     PipelineParts { capture, render, monitor, dsp: handle, cmds: tx }
@@ -830,13 +861,29 @@ pub struct DeviceConfig {
 }
 
 impl Pipeline {
-    pub fn start<E>(transport: Arc<Transport>, shared: Arc<Shared>, layout: Layout, dev: DeviceConfig, on_device_error: E) -> Result<Self, resona_audio_io::AudioError>
+    pub fn start<E, M>(transport: Arc<Transport>, shared: Arc<Shared>, layout: Layout, dev: DeviceConfig, on_device_error: E, on_monitor_lost: M) -> Result<Self, resona_audio_io::AudioError>
     where
         E: Fn(String) + Send + Sync + Clone + 'static,
+        M: Fn(String) + Send + Sync + 'static,
     {
         shared.stop.store(false, Ordering::Release);
+        shared.monitor_lost.store(false, Ordering::Release);
+        shared.dsp_panicked.store(false, Ordering::Release);
         let parts = build(transport, shared.clone(), layout, dev.jitter_ms, dev.monitor.is_some());
         let PipelineParts { mut capture, mut render, monitor, dsp, cmds } = parts;
+        {
+            let hook: Arc<dyn Fn(String) + Send + Sync> = {
+                let e = on_device_error.clone();
+                Arc::new(move |m| e(format!("dsp: {m}")))
+            };
+            if let Ok(mut h) = shared.dsp_panic_hook.lock() {
+                *h = Some(hook.clone());
+            }
+            // The thread may have died before the hook was in place.
+            if shared.dsp_panicked.load(Ordering::Acquire) {
+                hook("dsp thread panicked during startup".into());
+            }
+        }
         let stop_all = |shared: &Arc<Shared>, dsp: JoinHandle<()>| {
             shared.stop.store(true, Ordering::Release);
             let _ = dsp.join();
@@ -851,8 +898,12 @@ impl Pipeline {
         };
         let monitor_stream = match (dev.monitor, monitor) {
             (Some(cfg), Some(mut side)) => {
-                let e2 = on_device_error.clone();
-                match resona_audio_io::RenderStream::start(cfg, move |out| side.process(out), move |e| e2(format!("monitor: {e}"))) {
+                // A failing monitor only silences itself; the main voice keeps running.
+                let lost_shared = shared.clone();
+                match resona_audio_io::RenderStream::start(cfg, move |out| side.process(out), move |e| {
+                    lost_shared.monitor_lost.store(true, Ordering::Release);
+                    on_monitor_lost(format!("monitor output lost: {e}"));
+                }) {
                     Ok(s) => Some(s),
                     Err(e) => {
                         log::warn!("monitor output unavailable: {e}");
@@ -901,7 +952,12 @@ impl Pipeline {
         }
         self.shared.stop.store(true, Ordering::Release);
         if let Some(d) = self.dsp.take() {
-            let _ = d.join();
+            if d.join().is_err() {
+                log::error!("dsp thread join failed");
+            }
+        }
+        if let Ok(mut h) = self.shared.dsp_panic_hook.lock() {
+            *h = None;
         }
         self.shared.fx.detach();
         self.shared.player.detach();

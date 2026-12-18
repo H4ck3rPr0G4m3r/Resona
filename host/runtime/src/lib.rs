@@ -128,6 +128,8 @@ struct Inner {
     shared: Arc<Shared>,
     worker: Mutex<Option<Arc<WorkerProcess>>>,
     generation: AtomicU64,
+    /// Bumped whenever a session starts or stops; device-recovery loops belong to one value.
+    session_gen: AtomicU64,
     session: Mutex<Option<Session>>,
     state: Mutex<(EngineState, Option<String>)>,
     restarts: Mutex<VecDeque<Instant>>,
@@ -160,6 +162,7 @@ impl Runtime {
             shared: Arc::new(Shared::default()),
             worker: Mutex::new(None),
             generation: AtomicU64::new(0),
+            session_gen: AtomicU64::new(0),
             session: Mutex::new(None),
             state: Mutex::new((EngineState::Stopped, None)),
             restarts: Mutex::new(VecDeque::new()),
@@ -394,12 +397,21 @@ impl Runtime {
         let lookahead_ms = cfg.stream.get("lookahead_ms").and_then(Value::as_f64).unwrap_or(40.0);
         self.inner.shared.fx.lookahead.store((lookahead_ms * 48.0) as usize, Ordering::Relaxed);
         let rt = self.clone();
-        let on_err = move |msg: String| rt.on_device_error(msg);
-        Ok(Pipeline::start(self.inner.transport.clone(), self.inner.shared.clone(), layout, dev, on_err)?)
+        let sgen = self.inner.session_gen.load(Ordering::SeqCst);
+        let on_err = move |msg: String| rt.on_device_error(msg, sgen);
+        let rt = self.clone();
+        let on_monitor = move |msg: String| {
+            log::warn!("{msg}");
+            (rt.inner.emit)(Event::Log { line: format!("{msg}; monitoring disabled, main output unaffected") });
+        };
+        Ok(Pipeline::start(self.inner.transport.clone(), self.inner.shared.clone(), layout, dev, on_err, on_monitor)?)
     }
 
-    fn on_device_error(&self, msg: String) {
+    fn on_device_error(&self, msg: String, sgen: u64) {
         log::warn!("audio device error: {msg}");
+        if self.inner.session_gen.load(Ordering::SeqCst) != sgen {
+            return; // error from a pipeline of a session that is already gone
+        }
         if self.inner.session.lock().is_none() || self.state().0 == EngineState::DeviceLost {
             return;
         }
@@ -408,6 +420,9 @@ impl Runtime {
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2));
             let _guard = rt.inner.control.lock();
+            if rt.inner.session_gen.load(Ordering::SeqCst) != sgen {
+                return; // the user stopped/restarted the session meanwhile
+            }
             let mut sess = rt.inner.session.lock();
             let Some(s) = sess.as_mut() else { return };
             if let Some(mut p) = s.pipeline.take() {
@@ -430,6 +445,7 @@ impl Runtime {
     }
 
     fn stop_locked(&self) {
+        self.inner.session_gen.fetch_add(1, Ordering::SeqCst);
         self.inner.shared.engine_live.store(false, Ordering::Release);
         if self.inner.shared.recorder.recording() {
             // Finish the take while audio still flows, so the wet side catches up.
