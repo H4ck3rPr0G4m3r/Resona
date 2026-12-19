@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+      - name: Type-check frontend
+        working-directory: app
+        run: npm run check
+      # The Tauri crate's generate_context! needs the built frontend, so build before cargo.
+      - name: Build frontend
+        working-directory: app
+        run: npm run build
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+      - name: Test
+        run: cargo test --workspace
+
+  engine:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      # The engine's tests and dependencies need PyTorch (CUDA wheels) and models,
+      # so CI only runs lightweight checks that never install torch.
+      - name: Byte-compile engine
+        working-directory: engine
+        run: uv run --no-project python -m compileall -q resona_engine tests
+      - name: Ruff
+        working-directory: engine
+        run: uvx ruff check --select E9,F63,F7 .
+      - name: Lockfile is up to date
+        working-directory: engine
+        run: uv lock --check
