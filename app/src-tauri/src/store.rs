@@ -11,6 +11,13 @@ use serde_json::{json, Value};
 
 pub const SCHEMA: u64 = 1;
 
+/// Set when a corrupt settings file was replaced by defaults; the UI shows it once.
+static NOTICE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn take_notice() -> Option<String> {
+    NOTICE.lock().unwrap().take()
+}
+
 pub fn data_root() -> PathBuf {
     if let Ok(p) = std::env::var("RESONA_APPDATA") {
         return PathBuf::from(p);
@@ -24,8 +31,18 @@ pub fn read_json(path: &Path) -> Option<Value> {
     match serde_json::from_str::<Value>(&text) {
         Ok(v) => Some(v),
         Err(e) => {
-            log::warn!("{}: unreadable ({e}); keeping a .bad copy", path.display());
-            let _ = fs::copy(path, path.with_extension("json.bad"));
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let bad = path.with_extension(format!("json.bad-{secs}"));
+            log::warn!("{}: unreadable ({e}); keeping a copy at {}", path.display(), bad.display());
+            if fs::copy(path, &bad).is_ok() && path == settings_path() {
+                *NOTICE.lock().unwrap() = Some(format!(
+                    "Settings file was unreadable and has been reset to defaults. The old file is saved at {}",
+                    bad.display()
+                ));
+            }
             None
         }
     }
@@ -74,7 +91,7 @@ mod tests {
         assert_eq!(v["schema"], SCHEMA);
         fs::write(&p, "{not json").unwrap();
         assert!(read_json(&p).is_none());
-        assert!(dir.join("x.json.bad").exists());
+        assert!(fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("x.json.bad-")));
         assert!(profile_path("..\\evil").is_none());
         assert!(profile_path("c997625737d4fcf6").is_some());
         let _ = fs::remove_dir_all(dir);

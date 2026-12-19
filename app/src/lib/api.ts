@@ -242,6 +242,7 @@ export type RuntimeEvent =
   | { type: "pitch"; input: number[]; output: number[] }
   | { type: "progress"; what: string; done: number; total: number }
   | { type: "log"; line: string }
+  | { type: "hardware"; cuda: boolean; gpu: string | null; vram_total_mb: number; stub: boolean }
   | { type: "filters"; catalog: KindSpec[] }
   | ({ type: "take" } & Take);
 
@@ -264,6 +265,7 @@ export const api = {
   engineLog: (lines = 50) => invoke<string[]>("engine_log", { lines }),
   assetsStatus: () => invoke<{ root: string; missing: string[] }>("assets_status"),
   settingsLoad: () => invoke<Record<string, unknown>>("settings_load"),
+  settingsNotice: () => invoke<string | null>("settings_notice"),
   settingsSave: (settings: unknown) => invoke<void>("settings_save", { settings }),
   profileLoad: (hash: string) => invoke<Record<string, unknown> | null>("profile_load", { hash }),
   profileSave: (hash: string, profile: unknown) => invoke<void>("profile_save", { hash, profile }),

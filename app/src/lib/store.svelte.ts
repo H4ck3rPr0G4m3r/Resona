@@ -51,6 +51,8 @@ class Store {
   library = $state<LibraryVoice[]>([]);
   selectedId = $state<string | null>(null);
   profile = $state<Profile>({ ...DEFAULT_PROFILE });
+  /** What the engine reported at startup; null until it has started once. */
+  hardware = $state<{ cuda: boolean; gpu: string | null; vram_total_mb: number; stub: boolean } | null>(null);
   engine = $state<{ state: EngineState; message: string | null }>({ state: "stopped", message: null });
   stats = $state<Stats | null>(null);
   meters = $state({ inPeak: 0, inRms: 0, outPeak: 0, outRms: 0 });
@@ -103,6 +105,13 @@ class Store {
   async init() {
     const stored = await api.settingsLoad().catch(() => ({}));
     this.settings = mergeDefaults(DEFAULT_SETTINGS, stored);
+    const notice = await api.settingsNotice().catch(() => null);
+    if (notice) setTimeout(() => this.notify("error", notice), 500);
+    window.addEventListener("beforeunload", () => this.flushSettings());
+    window.addEventListener("pagehide", () => this.flushSettings());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.flushSettings();
+    });
     this.applyTheme();
     await Promise.all([this.refreshDevices(), this.refreshLibrary()]);
     this.muted = await api.getMuted().catch(() => false);
@@ -132,6 +141,9 @@ class Store {
           break;
         case "progress":
           this.assets = e.done >= e.total ? null : { what: e.what, done: e.done, total: e.total };
+          break;
+        case "hardware":
+          this.hardware = { cuda: e.cuda, gpu: e.gpu, vram_total_mb: e.vram_total_mb, stub: e.stub };
           break;
         case "take":
           // The session stopped mid-take; the runtime finished it.
@@ -175,12 +187,24 @@ class Store {
   }
 
   // -- persistence ----------------------------------------------------------------------------
-  private persistSettings = debounce(() => {
+  private settingsTimer: ReturnType<typeof setTimeout> | undefined;
+  private settingsDirty = false;
+
+  private writeSettings() {
+    clearTimeout(this.settingsTimer);
+    this.settingsDirty = false;
     api.settingsSave($state.snapshot(this.settings)).catch((e) => this.notify("error", `Settings not saved: ${e}`));
-  }, 300);
+  }
 
   saveSettings() {
-    this.persistSettings();
+    this.settingsDirty = true;
+    clearTimeout(this.settingsTimer);
+    this.settingsTimer = setTimeout(() => this.writeSettings(), 300);
+  }
+
+  /** Write a pending save now. The window may close before the debounce fires. */
+  flushSettings() {
+    if (this.settingsDirty) this.writeSettings();
   }
 
   private persistProfile = debounce((id: string, p: Profile) => {

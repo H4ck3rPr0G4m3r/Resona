@@ -125,6 +125,11 @@ fn settings_load() -> Value {
 }
 
 #[tauri::command]
+fn settings_notice() -> Option<String> {
+    store::take_notice()
+}
+
+#[tauri::command]
 fn settings_save(settings: Value) -> CmdResult<()> {
     store::write_json(&store::settings_path(), &settings).map_err(err)
 }
@@ -428,6 +433,7 @@ pub fn run() {
             engine_log,
             assets_status,
             settings_load,
+            settings_notice,
             settings_save,
             profile_load,
             profile_save,

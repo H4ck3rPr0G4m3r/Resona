@@ -43,8 +43,17 @@ ASSET_FILES: tuple[AssetFile, ...] = (
     ),
 )
 
-# Known Vonovox install locations searched when no explicit path is given.
-VONOVOX_CANDIDATES = (Path(r"C:\Pedro\AiVoiceChanger\Vonovox-1.6.9\Vonovox-1.6.9\assets"),)
+def _vonovox_candidates() -> tuple[Path, ...]:
+    """Vonovox asset folders searched when no explicit path is given.
+
+    Set RESONA_VONOVOX_DIR (os.pathsep-separated for several) to point at an existing install.
+    """
+    out = [Path(p) for p in os.environ.get("RESONA_VONOVOX_DIR", "").split(os.pathsep) if p]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        out.append(Path(local) / "Vonovox" / "assets")
+    out.append(Path.home() / "Vonovox" / "assets")
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -106,7 +115,7 @@ def _install(src: Path, asset: AssetFile, root: Path) -> None:
 def import_from_vonovox(vonovox_assets: Path | None = None, root: Path | None = None) -> int:
     """Copy verified assets from a Vonovox `assets/` dir. Returns number of files installed."""
     root = root or assets_root()
-    candidates = [vonovox_assets] if vonovox_assets else list(VONOVOX_CANDIDATES)
+    candidates = [vonovox_assets] if vonovox_assets else list(_vonovox_candidates())
     installed = 0
     for cand in candidates:
         if not cand or not cand.is_dir():
