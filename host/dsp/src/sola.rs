@@ -60,8 +60,16 @@ impl Sola {
     }
 
     /// `y` has `block + crossfade + search` samples; writes `block` samples to `out`.
-    pub fn process(&mut self, y: &[f32], block: usize, out: &mut [f32]) {
-        assert!(y.len() >= block + self.x + self.s && out.len() >= block);
+    ///
+    /// Returns `false` (and writes silence, forgetting the tail) when `y` or `out` is too short,
+    /// e.g. after a layout change while a stale block is in flight, instead of panicking.
+    pub fn process(&mut self, y: &[f32], block: usize, out: &mut [f32]) -> bool {
+        if y.len() < block + self.x + self.s || out.len() < block {
+            let n = block.min(out.len());
+            out[..n].fill(0.0);
+            self.has_tail = false;
+            return false;
+        }
         let (k, ncc) = self.best_offset(y);
         self.last_offset = k;
         self.last_ncc = ncc;
@@ -73,12 +81,24 @@ impl Sola {
         }
         self.tail.copy_from_slice(&y[k + block..k + block + self.x]);
         self.has_tail = true;
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_input_does_not_panic() {
+        let mut sola = Sola::new(48, 48);
+        let mut out = vec![1.0f32; 480];
+        assert!(!sola.process(&[0.5; 100], 480, &mut out));
+        assert!(out.iter().all(|v| *v == 0.0));
+        let mut small = vec![1.0f32; 10];
+        assert!(!sola.process(&vec![0.0; 1000], 480, &mut small));
+        assert!(sola.process(&vec![0.0; 480 + 96], 480, &mut out));
+    }
 
     #[test]
     fn continuous_signal_passes_through() {
