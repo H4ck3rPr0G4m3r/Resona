@@ -3088,7 +3088,7 @@ dependencies = [
 
 [[package]]
 name = "resona"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "env_logger",
  "log",
@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "resona-audio-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "log",
  "serde",
@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "resona-dsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nnnoiseless",
  "parking_lot",
@@ -3131,7 +3131,7 @@ dependencies = [
 
 [[package]]
 name = "resona-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "hound",
@@ -3150,7 +3150,7 @@ dependencies = [
 
 [[package]]
 name = "resona-shm-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.21",
  "windows",

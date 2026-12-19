@@ -55,10 +55,21 @@ artifacts, and an interface that stays out of the way.
   [Rust](https://rustup.rs) with the MSVC build tools. Setup downloads about 4 GB in total:
   Python, CUDA PyTorch, and the ContentVec and RMVPE models.
 
-## Install and run
+## Install on Windows
+
+1. Download the **x64 setup .exe** from the [latest release](https://github.com/H4ck3rPr0G4m3r/Resona/releases/latest).
+2. Run the installer and stay online. The first install downloads about 4 GB for Python,
+   CUDA PyTorch, ContentVec and RMVPE. You don't need developer tools.
+3. Open **Resona** from the Start Menu and [add your own RVC v2 voice](#first-steps).
+
+If a download fails, check your connection and free disk space, then select **Retry**.
+You can also run the installer again. Uninstalling removes the app and its private Python
+environment. Your voice library, settings, recordings and shared model assets stay on disk.
+
+### Build and run from source
 
 ```powershell
-git clone <this repo> Resona
+git clone https://github.com/H4ck3rPr0G4m3r/Resona.git
 cd Resona
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 ```
@@ -187,6 +198,7 @@ docs/        design spec and implementation plan
 
 ```powershell
 scripts\dev.ps1          # app with hot reload (Vite + debug Rust build)
+scripts\build-installer.ps1  # x64 online installer in target\release\bundle\nsis
 scripts\dev.ps1 -Mock    # UI only, in the browser, with a mocked backend:
                          #   http://localhost:5173/?state=running&fx&file
 
@@ -216,7 +228,6 @@ Milestones M1–M6 are done:
 
 Not yet built:
 - **TensorRT engines:** optional. CUDA graphs already meet the latency targets.
-- **Installer:** for now Resona runs from the repository folder.
 
 Third-party components and their licenses are listed in
 [THIRD_PARTY.md](THIRD_PARTY.md).

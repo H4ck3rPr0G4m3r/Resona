@@ -3,7 +3,7 @@ resolver = "2"
 members = ["host/shm-ipc", "host/audio-io", "host/dsp", "host/runtime", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license-file = "LICENSE"
 authors = ["Peter Nagy <nagy.peter.zalan@gmail.com>"]

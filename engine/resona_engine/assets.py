@@ -20,25 +20,28 @@ class AssetFile:
     sha256: str
     url: str
     vonovox_rel: str  # path relative to a Vonovox `assets/` dir
+    vonovox_sha256: str | None = None
 
 
 ASSET_FILES: tuple[AssetFile, ...] = (
     AssetFile(
         "contentvec/config.json",
-        "236411bad6d07b9ee685cf2dba66a0e3868fe5f7831ac485802985107c96585f",
-        "https://huggingface.co/lengyue233/content-vec-best/resolve/main/config.json",
+        "2ddde063b795d38d9051a7215a092fecf4cfe148b54251e38de51d88d356898b",
+        "https://huggingface.co/lengyue233/content-vec-best/resolve/ab04aa7067b99ee05cc82499bc64916b980a1967/config.json",
         "contentvec/config.json",
+        # Vonovox saved the config with a different Transformers version.
+        vonovox_sha256="236411bad6d07b9ee685cf2dba66a0e3868fe5f7831ac485802985107c96585f",
     ),
     AssetFile(
         "contentvec/pytorch_model.bin",
         "d8dd400e054ddf4e6be75dab5a2549db748cc99e756a097c496c099f65a4854e",
-        "https://huggingface.co/lengyue233/content-vec-best/resolve/main/pytorch_model.bin",
+        "https://huggingface.co/lengyue233/content-vec-best/resolve/ab04aa7067b99ee05cc82499bc64916b980a1967/pytorch_model.bin",
         "contentvec/pytorch_model.bin",
     ),
     AssetFile(
         "rmvpe/rmvpe.pt",
         "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193",
-        "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.pt",
+        "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/e6d0c1a17da07c33557852f9dfa2bd44cc75737d/rmvpe.pt",
         "rmvpe/rmvpe.pt",
     ),
 )
@@ -101,9 +104,9 @@ def resolve(root: Path | None = None) -> AssetPaths:
     return AssetPaths(contentvec_dir=root / "contentvec", rmvpe=root / "rmvpe" / "rmvpe.pt")
 
 
-def _install(src: Path, asset: AssetFile, root: Path) -> None:
+def _install(src: Path, asset: AssetFile, root: Path, *, from_vonovox: bool = False) -> None:
     digest = sha256_file(src)
-    if digest != asset.sha256:
+    if digest != asset.sha256 and not (from_vonovox and digest == asset.vonovox_sha256):
         raise AssetError(f"hash mismatch for {asset.rel}: {digest}")
     dst = root / asset.rel
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -123,7 +126,7 @@ def import_from_vonovox(vonovox_assets: Path | None = None, root: Path | None = 
         for asset in missing(root):
             src = cand / asset.vonovox_rel
             if src.is_file():
-                _install(src, asset, root)
+                _install(src, asset, root, from_vonovox=True)
                 installed += 1
     return installed
 
